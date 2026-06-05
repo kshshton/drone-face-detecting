@@ -43,13 +43,11 @@ Usage:
 """
 
 import urllib.request
-import sys
 from collections import deque
 from pathlib import Path
 
 import cv2
 import mediapipe as mp
-import numpy as np
 from djitellopy import Tello
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision as mp_vision
@@ -314,26 +312,32 @@ def main():
     print("  1 Palm (neutral) + 2nd hand (fist)    → HOLD")
     print("  One fist           → STOP (freeze)")
     print("  Two fists          → LAND + quit")
-    print("  Key 't'            → TAKEOFF (must press before flying)")
+    print("  Note: Drone takes off automatically on script launch!")
     print()
 
     print("[INFO] Initialising Tello...")
     tello = Tello()
+    is_flying = False
     try:
         tello.connect()
         print(f"[INFO] Tello Battery: {tello.get_battery()}%")
+        print("[INFO] Automatic takeoff initiated...")
+        tello.takeoff()
+        is_flying = True
+        print("[INFO] Starting drone video stream...")
+        tello.streamon()
+        # The Tello stream UDP port is usually 11111
+        cap = cv2.VideoCapture(f"udp://@0.0.0.0:{tello.VS_UDP_PORT}", cv2.CAP_FFMPEG)
     except Exception as e:
         print(f"[ERROR] Could not connect to Tello: {e}")
         print("[INFO] Running in mock mode (no drone).")
         tello = None
-
-    is_flying = False
-
-    cap = cv2.VideoCapture(CAMERA_INDEX)
+        cap = cv2.VideoCapture(CAMERA_INDEX)
+        
     if not cap.isOpened():
         raise RuntimeError(
-            f"Cannot open camera (index {CAMERA_INDEX}). "
-            "Try changing CAMERA_INDEX at the top of the script."
+            f"Cannot open camera. "
+            "Make sure drone is connected or CAMERA_INDEX is correct."
         )
 
     hand_detector = build_hand_detector()
@@ -349,6 +353,7 @@ def main():
 
     while True:
         ret, frame = cap.read()
+            
         if not ret:
             print("[ERROR] Failed to grab frame.")
             break
@@ -503,13 +508,12 @@ def main():
                 print("[INFO] Quitting -> landing drone first!")
                 tello.land()
             break
-        elif key == ord("t") and tello is not None and not is_flying:
-            print("[INFO] Taking off...")
-            tello.takeoff()
-            is_flying = True
 
     hand_detector.close()
-    cap.release()
+    if tello is not None:
+        tello.streamoff()
+    else:
+        cap.release()
     cv2.destroyAllWindows()
     print("Bye!")
 
