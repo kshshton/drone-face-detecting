@@ -20,6 +20,7 @@ Gestures & Commands
     • Second hand fist     – HOLD (depth freeze)
     • Second hand up       – BACKWARD
     • Second hand down     – FORWARD
+    • Second hand left/right – ROTATE LEFT / RIGHT
 
   Two fists (both hands closed at the same time):
     • LAND – drone lands; application quits
@@ -262,21 +263,34 @@ def draw_direction_arrow(frame, direction: str):
         "DOWN":  (0,  arrow_len),
         "FORWARD": (0, -arrow_len),
         "BACKWARD": (0, arrow_len),
+        "ROTATE_LEFT": (-arrow_len, 0),
+        "ROTATE_RIGHT": (arrow_len, 0),
     }
     if direction not in offsets:
         return
 
     dx, dy = offsets[direction]
     
-    if direction in ("FORWARD", "BACKWARD"):
-        depth_color = (0, 255, 100)
+    if direction in ("FORWARD", "BACKWARD", "ROTATE_LEFT", "ROTATE_RIGHT"):
+        depth_color = (0, 255, 100) if direction in ("FORWARD", "BACKWARD") else (255, 0, 255)
         cv2.arrowedLine(
             frame,
             (cx, cy), (cx + dx, cy + dy),
             depth_color, 4, cv2.LINE_AA, tipLength=0.4,
         )
-        label = "FWD" if direction == "FORWARD" else "BWD"
-        cv2.putText(frame, label, (cx + 15, cy + dy // 2), cv2.FONT_HERSHEY_SIMPLEX, 0.7, depth_color, 2, cv2.LINE_AA)
+        if direction == "FORWARD": label = "FWD"
+        elif direction == "BACKWARD": label = "BWD"
+        elif direction == "ROTATE_LEFT": label = "ROT-L"
+        else: label = "ROT-R"
+        
+        # Adjust text position
+        ty = cy + dy // 2
+        if direction in ("ROTATE_LEFT", "ROTATE_RIGHT"):
+            ty = cy - 15
+            tx = cx + dx // 2 - 20
+        else:
+            tx = cx + 15
+        cv2.putText(frame, label, (tx, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.7, depth_color, 2, cv2.LINE_AA)
     else:
         cv2.arrowedLine(
             frame,
@@ -294,6 +308,7 @@ def main():
     print()
     print("  Open palm          → navigate (LEFT / RIGHT / UP / DOWN)")
     print("  1 Palm (neutral) + 2nd hand (up/down) → BACKWARD / FORWARD")
+    print("  1 Palm (neutral) + 2nd hand (left/right) → ROTATE LEFT / RIGHT")
     print("  1 Palm (neutral) + 2nd hand (fist)    → HOLD")
     print("  One fist           → STOP (freeze)")
     print("  Two fists          → LAND + quit")
@@ -371,13 +386,18 @@ def main():
                 if other_gesture == "fist":
                     raw_command = "HOLD"
                 else:
+                    h_offset = (other_cx - fw / 2) / fw
                     v_offset = (other_cy - fh / 2) / fh
-                    if v_offset < -CENTRE_DEAD_ZONE_V:
-                        raw_command = "BACKWARD"
-                    elif v_offset > CENTRE_DEAD_ZONE_V:
-                        raw_command = "FORWARD"
-                    else:
+                    
+                    h_triggered = abs(h_offset) > CENTRE_DEAD_ZONE_H
+                    v_triggered = abs(v_offset) > CENTRE_DEAD_ZONE_V
+                    
+                    if not h_triggered and not v_triggered:
                         raw_command = "HOLD"
+                    elif abs(h_offset) >= abs(v_offset) and h_triggered:
+                        raw_command = "ROTATE_LEFT" if h_offset < 0 else "ROTATE_RIGHT"
+                    elif v_triggered:
+                        raw_command = "BACKWARD" if v_offset < 0 else "FORWARD"
                     
                     # Draw crosshair for the second hand
                     draw_crosshair(frame, other_cx, other_cy, (255, 100, 255))
@@ -507,7 +527,7 @@ def _draw_hud(frame, command: str, n_hands: int, n_fists: int,
         )
     else:
         # ── Bottom hint ───────────────────────────────────────────────────────
-        hint = "Palm=nav | 2nd hand(up/down)=fwd/bwd | 1 fist=STOP | 2 fists=LAND | Q=quit"
+        hint = "Palm=nav | 2nd hand=fwd/bwd/rot | 1 fist=STOP | 2 fists=LAND | Q=quit"
         cv2.putText(
             frame, hint,
             (10, fh - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.48,
